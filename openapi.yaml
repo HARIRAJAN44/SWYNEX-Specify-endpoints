@@ -1,0 +1,428 @@
+openapi: 3.0.3
+info:
+  title: Simulated Inventory API
+  version: 1.0.0
+  description: >
+    API contract for the SWYNEX Backend Development Internship (Task 1: Specify endpoints).
+    Defines GET, POST, and PATCH routes, schemas, validation constraints, role-based access rules,
+    and standardized HTTP response codes for a simulated inventory service using synthetic data only.
+  contact:
+    name: Hari Rajan N (Synthetic Sandbox Project)
+
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local sandbox server (simulated environment)
+
+tags:
+  - name: Inventory
+    description: Read, create, and partially update synthetic inventory stock items
+
+paths:
+  /items:
+    get:
+      tags: [Inventory]
+      summary: List inventory items
+      description: >
+        Retrieves inventory records with optional filtering by SKU, role, or low-stock status,
+        plus pagination parameters. Accessible to owner, agent, and requester roles.
+      operationId: listItems
+      parameters:
+        - name: sku
+          in: query
+          description: Exact synthetic SKU identifier filter (preserve as text).
+          required: false
+          schema:
+            type: string
+            pattern: '^SKU-[0-9]{3,}$'
+            example: SKU-001
+        - name: role
+          in: query
+          description: Filter items by associated synthetic role label.
+          required: false
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: low_stock
+          in: query
+          description: When true, returns only items where quantity < reorder_level.
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          description: Maximum number of records to return per page.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          description: Zero-based number of records to skip.
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated list of inventory items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemListResponse'
+              example:
+                data:
+                  - sku: SKU-001
+                    name: Sample B
+                    quantity: 9
+                    reorder_level: 6
+                    role: owner
+                    low_stock: false
+                  - sku: SKU-002
+                    name: Sample B
+                    quantity: 4
+                    reorder_level: 10
+                    role: owner
+                    low_stock: true
+                pagination:
+                  total: 24
+                  limit: 24
+                  offset: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Inventory]
+      summary: Create a new inventory item
+      description: >
+        Creates a new inventory record. All five input fields (sku, name, quantity,
+        reorder_level, role) are required. Missing values are rejected rather than silently replaced.
+        Allowed caller roles: owner, agent.
+      operationId: createItem
+      parameters:
+        - $ref: '#/components/parameters/XRoleHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemCreateRequest'
+            example:
+              sku: SKU-009
+              name: Sample D
+              quantity: 12
+              reorder_level: 5
+              role: owner
+      responses:
+        '201':
+          description: Inventory item created successfully.
+          headers:
+            Location:
+              description: URI of the newly created item resource.
+              schema:
+                type: string
+                example: /api/v1/items/SKU-009
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemResponse'
+              example:
+                sku: SKU-009
+                name: Sample D
+                quantity: 12
+                reorder_level: 5
+                role: owner
+                low_stock: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /items/{sku}:
+    get:
+      tags: [Inventory]
+      summary: Get an inventory item by SKU
+      description: >
+        Retrieves a single inventory item using its synthetic SKU text identifier.
+        Accessible to owner, agent, and requester roles.
+      operationId: getItemBySku
+      parameters:
+        - $ref: '#/components/parameters/SkuPathParam'
+      responses:
+        '200':
+          description: Matching inventory item found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemResponse'
+              example:
+                sku: SKU-001
+                name: Sample B
+                quantity: 9
+                reorder_level: 6
+                role: owner
+                low_stock: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Inventory]
+      summary: Partially update an inventory item
+      description: >
+        Updates one or more mutable fields (name, quantity, reorder_level, role) for an existing SKU.
+        The SKU itself is immutable in the path. Empty request bodies and constraint violations
+        are rejected. Allowed caller roles: owner (all fields), agent (quantity and reorder_level).
+        Requester role is denied (403 Forbidden).
+      operationId: patchItemBySku
+      parameters:
+        - $ref: '#/components/parameters/SkuPathParam'
+        - $ref: '#/components/parameters/XRoleHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemPatchRequest'
+            example:
+              quantity: 14
+              reorder_level: 6
+      responses:
+        '200':
+          description: Inventory item updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemResponse'
+              example:
+                sku: SKU-001
+                name: Sample B
+                quantity: 14
+                reorder_level: 6
+                role: owner
+                low_stock: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+components:
+  parameters:
+    SkuPathParam:
+      name: sku
+      in: path
+      required: true
+      description: Synthetic SKU identifier (preserved as text, e.g. SKU-001).
+      schema:
+        type: string
+        pattern: '^SKU-[0-9]{3,}$'
+        example: SKU-001
+    XRoleHeader:
+      name: X-Role
+      in: header
+      required: true
+      description: >
+        Simulated caller role header for sandbox authorization design (Task 1).
+        In Task 3 this should be replaced with verified authentication claims (e.g., JWT).
+      schema:
+        $ref: '#/components/schemas/Role'
+
+  schemas:
+    Role:
+      type: string
+      enum: [owner, agent, requester]
+      description: Synthetic role classification from data-dictionary.csv.
+
+    ItemBase:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Item display name (synthetic practice value).
+          example: Sample B
+        quantity:
+          type: integer
+          minimum: 0
+          description: Non-negative stock count in units (synthetic practice value).
+          example: 9
+        reorder_level:
+          type: integer
+          minimum: 0
+          description: Non-negative restock threshold in units (synthetic practice value).
+          example: 6
+        role:
+          $ref: '#/components/schemas/Role'
+
+    ItemCreateRequest:
+      allOf:
+        - type: object
+          required: [sku, name, quantity, reorder_level, role]
+          additionalProperties: false
+          properties:
+            sku:
+              type: string
+              pattern: '^SKU-[0-9]{3,}$'
+              description: Unique synthetic SKU identifier (preserved as text).
+              example: SKU-009
+        - $ref: '#/components/schemas/ItemBase'
+
+    ItemPatchRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Sample B Updated
+        quantity:
+          type: integer
+          minimum: 0
+          example: 14
+        reorder_level:
+          type: integer
+          minimum: 0
+          example: 6
+        role:
+          $ref: '#/components/schemas/Role'
+
+    ItemResponse:
+      allOf:
+        - $ref: '#/components/schemas/ItemCreateRequest'
+        - type: object
+          required: [low_stock]
+          properties:
+            low_stock:
+              type: boolean
+              readOnly: true
+              description: Derived indicator (true when quantity < reorder_level).
+              example: false
+
+    ItemListResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemResponse'
+        pagination:
+          type: object
+          required: [total, limit, offset]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              example: 24
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+              example: 24
+            offset:
+              type: integer
+              minimum: 0
+              example: 0
+
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Field 'quantity' must be an integer >= 0.
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: quantity
+              issue:
+                type: string
+                example: Value -3 is below minimum 0
+
+  responses:
+    BadRequest:
+      description: Malformed JSON, invalid path/query syntax, or empty request payload.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: BAD_REQUEST
+            message: Request body must be a non-empty JSON object.
+    Unauthorized:
+      description: Missing or invalid caller identity/role header in sandbox mode.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: UNAUTHORIZED
+            message: Missing required X-Role header.
+    Forbidden:
+      description: Authenticated role is not permitted to perform this operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: FORBIDDEN
+            message: Role 'requester' is not allowed to modify inventory records.
+    NotFound:
+      description: No inventory item exists with the specified SKU.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: NOT_FOUND
+            message: Inventory item with SKU 'SKU-999' was not found.
+    Conflict:
+      description: Duplicate SKU conflict on resource creation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: CONFLICT
+            message: Inventory item with SKU 'SKU-001' already exists.
+    UnprocessableEntity:
+      description: Semantically invalid input (missing required fields or constraint violation).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: VALIDATION_ERROR
+            message: One or more fields failed schema validation.
+            details:
+              - field: quantity
+                issue: Value must be an integer >= 0.
